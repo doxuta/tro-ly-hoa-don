@@ -301,6 +301,15 @@ def cmd_apply_setup(args) -> int:
             if name in SECRET_NAMES and value:
                 set_secret(name, str(value))
                 done.append(SECRET_NAMES[name])
+        code = str(data.get("pair_code") or "").strip()
+        if code.isdigit():
+            from .store import Store
+
+            cfg = load_config(path)
+            store = Store(cfg.db_path)
+            store.set_meta("pair_code", code)
+            store.close()
+            done.append("mã ghép đôi điện thoại")
         print("Đã nạp: " + (", ".join(done) if done else "(không có gì)"))
         return 0
     finally:
@@ -346,10 +355,14 @@ def cmd_make_installer(args) -> int:
         if pw:
             secrets["gdt_password"] = pw
     chats = [int(x) for x in re.findall(r"-?\d+", args.chat_ids or "")]
-    config = {"tax_code": mst, "allowed_chat_ids": chats, "secrets": secrets}
+    import random
+
+    pair_code = f"{random.SystemRandom().randint(0, 99_999_999):08d}"
+    config = {"tax_code": mst, "allowed_chat_ids": chats, "pair_code": pair_code, "secrets": secrets}
     out = Path(args.out)
     out.write_bytes(build_installer(config).encode("utf-8"))  # UTF-8 KHÔNG BOM (cmd đọc dòng đầu)
     print(f"Đã tạo: {out}  (file này chứa token/mật khẩu — KHÔNG đưa lên git, xóa sau khi cài)")
+    print(f"Mã ghép đôi điện thoại (dùng sau khi cài): /start {pair_code}")
     return 0
 
 

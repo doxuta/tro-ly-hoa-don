@@ -86,8 +86,10 @@ async def run_app(cfg: Config) -> None:
 
         telegram = TelegramFront(token, cfg, store, pipeline, jobs)
         if not telegram.allowed_ids():
-            code = f"{random.SystemRandom().randint(0, 999999):06d}"
-            store.set_meta("pair_code", code)
+            code = store.get_meta("pair_code")  # có thể do bộ cài đặt sẵn
+            if not code:
+                code = f"{random.SystemRandom().randint(0, 999999):06d}"
+                store.set_meta("pair_code", code)
             log.info("=" * 60)
             log.info("MÃ GHÉP ĐÔI TELEGRAM: %s", code)
             log.info("Trên điện thoại, mở bot và gõ:  /start %s", code)

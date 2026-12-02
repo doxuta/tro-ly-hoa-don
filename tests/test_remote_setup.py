@@ -45,6 +45,19 @@ def test_apply_setup_writes_config_and_secrets(tmp_path, monkeypatch):
     assert not src.exists()  # file chứa mật khẩu bị xóa sau khi nạp
 
 
+def test_apply_setup_presets_pair_code(tmp_path, monkeypatch):
+    from trolyhoadon.store import Store
+
+    monkeypatch.setenv("TLHD_HOME", str(tmp_path))
+    src = tmp_path / "c.json"
+    src.write_text(json.dumps({"tax_code": "8000000001", "pair_code": "12345678"}), encoding="utf-8")
+    assert cli.main(["apply-setup", str(src)]) == 0
+    cfg = load_config(tmp_path / "config.toml")
+    store = Store(cfg.db_path)
+    assert store.get_meta("pair_code") == "12345678"
+    store.close()
+
+
 def test_installer_file_is_a_valid_batch_powershell_hybrid():
     text = cli.build_installer({"tax_code": "8000000001", "allowed_chat_ids": [1], "secrets": {"telegram_token": "1:A"}})
     data = text.encode("utf-8")
