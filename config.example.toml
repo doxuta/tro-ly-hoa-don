@@ -1,0 +1,68 @@
+# ============================================================
+#  CẤU HÌNH TRỢ LÝ HÓA ĐƠN
+#  Mật khẩu KHÔNG ghi ở đây — chạy thiet-lap.bat để lưu vào
+#  Windows Credential Manager.
+# ============================================================
+
+[business]
+# MST của hộ kinh doanh nhà thuốc = tên đăng nhập hoadondientu.gdt.gov.vn.
+# Dùng để đăng nhập cổng thuế và để kiểm tra hóa đơn có đúng là xuất cho nhà thuốc.
+tax_code = ""
+
+[folders]
+# Để trống = tự dùng thư mục "Hóa đơn" trên Desktop:
+#   Desktop\Hóa đơn\1. Thả hóa đơn vào đây   <- kéo PDF/ảnh/XML vào đây
+#   Desktop\Hóa đơn\2. File XML              <- XML gốc lấy được, chia theo tháng
+root = ""
+
+[telegram]
+enabled = true
+# Thường không cần sửa: ghép đôi điện thoại bằng lệnh /start <mã> (mã hiện khi chạy chay.bat).
+allowed_chat_ids = []
+
+[desktop]
+watch_folder = true   # theo dõi thư mục "1. Thả hóa đơn vào đây"
+popups = true         # hiện cửa sổ hỏi captcha / báo lỗi trên máy tính
+
+[vision]
+# Model Claude dùng để đọc ảnh chụp hóa đơn (cần khóa API, xem thiet-lap.bat).
+model = "claude-sonnet-5-5"
+
+[gdt]
+min_delay_seconds = 1.0   # nghỉ giữa 2 lần gọi cổng thuế (đừng để quá thấp)
+verify_tls = true
+
+# ------------------------------------------------------------
+#  TỰ NHẬP VÀO BEEC (tùy chọn, mặc định TẮT)
+#  Khi tắt: mẹ tự nhập file XML trong BEEC như bình thường.
+#  Để bật: chạy ghi-buoc-beec.bat <địa chỉ BEEC>, làm 1 lần thao tác
+#  nhập XML, chép các selector vào các bước dưới đây, rồi enabled = true.
+# ------------------------------------------------------------
+[beec]
+enabled = false
+start_url = ""                 # trang BEEC mở đầu tiên (VD trang nhập hàng)
+browser_channel = "chrome"     # dùng Chrome có sẵn trên máy
+headless = false               # false = thấy cửa sổ Chrome làm việc (nên để false lúc đầu)
+timeout_ms = 20000
+import_on_sync = false         # true = khi lấy cả tháng (/thang) cũng tự nhập BEEC
+# Phần tử chỉ hiện khi ĐÃ đăng nhập (VD menu "Hệ thống"). Không thấy -> chạy login_steps.
+logged_in_selector = "text=Hệ thống"
+
+# Các bước đăng nhập (chỉ chạy khi chưa đăng nhập). {username}/{password} lấy từ thiet-lap.bat
+login_steps = [
+  # { action = "fill",  selector = "input[name=username]", value = "{username}" },
+  # { action = "fill",  selector = "input[type=password]", value = "{password}" },
+  # { action = "click", selector = "button:has-text('Đăng nhập')" },
+  # { action = "wait_for", selector = "text=Hệ thống" },
+]
+
+# Các bước nhập 1 file XML. {xml} = đường dẫn file XML.
+import_steps = [
+  # { action = "click",  selector = "text=Nhập Xuất" },
+  # { action = "click",  selector = "text=Nhập hàng" },
+  # { action = "click",  selector = "text=Nhập từ XML" },
+  # { action = "upload", selector = "input[type=file]", value = "{xml}" },
+  # { action = "click",  selector = "button:has-text('Lưu')" },
+  # { action = "fail_if", selector = ".toast-error" },
+  # { action = "expect_text", value = "thành công" },
+]

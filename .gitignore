@@ -1,0 +1,9 @@
+.venv/
+du-lieu/
+config.toml
+__pycache__/
+*.pyc
+.pytest_cache/
+# hóa đơn thật dùng để test trên máy: không đưa lên git
+tests/fixtures/*.pdf
+*.expect.json

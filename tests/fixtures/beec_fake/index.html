@@ -1,0 +1,24 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><title>BEEC giả lập</title>
+<body>
+<div id="login" style="display:none">
+  <input name="username" placeholder="Tài khoản"><input type="password" name="password">
+  <button id="btnLogin">Đăng nhập</button>
+</div>
+<div id="app" style="display:none">
+  <nav><a href="#">Nhập Xuất</a> <span>Hệ thống</span></nav>
+  <button id="btnXml">Nhập từ XML</button>
+  <div id="form" style="display:none"><input type="file" id="f" accept=".xml"><button id="save">Lưu</button></div>
+  <div id="msg"></div>
+</div>
+<script>
+const logged = localStorage.getItem('u');
+document.getElementById(logged ? 'app' : 'login').style.display = 'block';
+btnLogin.onclick = () => { if (document.querySelector('[name=password]').value === 'mk-beec') { localStorage.setItem('u','1'); location.reload(); } };
+btnXml.onclick = () => form.style.display = 'block';
+save.onclick = async () => {
+  const file = f.files[0];
+  const txt = file ? await file.text() : '';
+  msg.innerHTML = txt.includes('<HDon') ? '<p class="ok">Nhập hàng thành công: ' + file.name + '</p>'
+                                        : '<p class="toast-error">File không đúng định dạng hóa đơn</p>';
+};
+</script></body></html>

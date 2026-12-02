@@ -1,0 +1,7 @@
+# File .bat phải giữ xuống dòng kiểu Windows (CRLF)
+*.bat text eol=crlf
+*.py text eol=lf
+*.md text eol=lf
+*.toml text eol=lf
+*.txt text eol=lf
+*.html text eol=lf
