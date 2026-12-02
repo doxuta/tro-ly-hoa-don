@@ -52,9 +52,7 @@ tu-dong-chay.bat
 chay.bat
 ```
 
-- Repo đang để **riêng tư**: lần `git clone` đầu tiên Git sẽ mở trình duyệt để đăng nhập GitHub (tài khoản `doxuta`), sau đó nhớ luôn.
-  Không muốn đăng nhập GitHub trên máy mẹ thì chuyển repo sang công khai (code không chứa mật khẩu hay dữ liệu của mẹ):
-  `gh repo edit doxuta/tro-ly-hoa-don --visibility public --accept-visibility-change-consequences`
+- Repo công khai: `git clone` không cần đăng nhập GitHub.
 - **Cập nhật bản mới** sau này: nhấp đúp `cap-nhat.bat` (tự `git pull` + cài thêm thư viện), rồi tắt/mở lại `chay.bat`.
 - `config.toml` và thư mục `du-lieu\` chỉ nằm trên máy, không bị git ghi đè.
 
