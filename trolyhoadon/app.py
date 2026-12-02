@@ -6,6 +6,7 @@ import asyncio
 import logging
 import os
 import random
+import socket
 import sys
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
@@ -143,6 +144,7 @@ async def run_app(cfg: Config) -> None:
             while not stop.is_set():
                 try:
                     await telegram.start()
+                    await announce_install()
                     return
                 except Exception as exc:  # mất mạng lúc mở máy...: thư mục vẫn chạy, bot thử lại sau
                     log.warning("Chưa kết nối được Telegram (%s). Thử lại sau %d giây.", exc, delay)
@@ -151,6 +153,21 @@ async def run_app(cfg: Config) -> None:
                     except asyncio.TimeoutError:
                         pass
                     delay = min(delay * 2, 600)
+
+        async def announce_install() -> None:
+            """Lần chạy đầu tiên sau khi cài: báo về điện thoại để biết máy nhà thuốc đã sẵn sàng."""
+            if store.get_meta("da_bao_cai_xong") or not telegram.allowed_ids():
+                return
+            from .telegram_bot import setup_missing
+
+            missing = setup_missing(cfg, pipeline)
+            text = f"✅ Trợ lý hóa đơn đã cài xong và đang chạy trên máy tính nhà thuốc ({socket.gethostname()})."
+            if missing:
+                text += "\nCòn thiếu:\n" + "\n".join(f"• {m}" for m in missing)
+            else:
+                text += "\nGửi thử 1 hóa đơn PDF nhé."
+            await telegram.notify_admins(text)
+            store.set_meta("da_bao_cai_xong", "1")
 
         tasks.append(asyncio.create_task(start_telegram(), name="telegram"))
 

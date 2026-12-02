@@ -8,6 +8,8 @@
   sync <MM/YYYY>      lấy tất cả hóa đơn mua vào của 1 tháng
   captcha             thử lấy 1 captcha từ cổng thuế (kiểm tra kết nối)
   pair                tạo mã ghép đôi mới cho điện thoại (Telegram)
+  apply-setup <json>  nạp cấu hình + mật khẩu từ file JSON (bộ cài dùng)
+  make-installer      tạo file .cmd cài đặt 1 lần bấm cho máy nhà thuốc
   beec-record [url]   mở công cụ ghi thao tác BEEC (Playwright codegen)
 """
 
@@ -16,6 +18,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import getpass
+import json
 import re
 import subprocess
 import sys
@@ -23,9 +26,7 @@ import tempfile
 from pathlib import Path
 from typing import Optional
 
-from .config import config_path, get_secret, load_config, set_secret
-
-CONFIG_TEMPLATE = Path(__file__).resolve().parent.parent / "config.example.toml"
+from .config import SECRET_NAMES, ensure_config_file, get_secret, load_config, set_allowed_chats, set_secret, set_tax_code
 
 
 class ConsoleAsker:
@@ -51,26 +52,10 @@ class ConsoleAsker:
         return answer
 
 
-def _ensure_config_file() -> Path:
-    path = config_path()
-    if not path.exists():
-        path.write_text(CONFIG_TEMPLATE.read_text(encoding="utf-8"), encoding="utf-8")
-        print(f"Đã tạo file cấu hình: {path}")
-    return path
-
-
-def _set_tax_code(path: Path, mst: str) -> None:
-    text = path.read_text(encoding="utf-8")
-    new, n = re.subn(r'(?m)^(\s*tax_code\s*=\s*)".*?"', lambda m: f'{m.group(1)}"{mst}"', text)
-    if n == 0:
-        new = text + f'\n[business]\ntax_code = "{mst}"\n'
-    path.write_text(new, encoding="utf-8")
-
-
 def cmd_setup(args) -> int:
     from .models import normalize_mst
 
-    path = _ensure_config_file()
+    path = ensure_config_file()
     cfg = load_config(path)
     print("=== CÀI ĐẶT TRỢ LÝ HÓA ĐƠN ===")
     print("(Nhấn Enter để giữ nguyên giá trị đang có)\n")
@@ -81,7 +66,7 @@ def cmd_setup(args) -> int:
         if not normalize_mst(mst):
             print("   MST không hợp lệ (10 số, 10 số-3 số, hoặc 12 số). Bỏ qua.")
         else:
-            _set_tax_code(path, normalize_mst(mst))
+            set_tax_code(path, normalize_mst(mst))
             print("   Đã lưu MST.")
 
     def ask_secret(name: str, prompt: str, hidden: bool = True) -> None:
@@ -295,10 +280,113 @@ def cmd_beec_record(args) -> int:
     return subprocess.call([sys.executable, "-m", "playwright", "codegen", "--channel", cfg.beec.browser_channel or "chrome", url])
 
 
+def cmd_apply_setup(args) -> int:
+    """Nạp cấu hình từ file JSON (do bộ cài tạo) rồi xóa file đó."""
+    from .models import normalize_mst
+
+    src = Path(args.file)
+    try:
+        data = json.loads(src.read_text(encoding="utf-8-sig"))
+        path = ensure_config_file()
+        done = []
+        mst = normalize_mst(str(data.get("tax_code") or ""))
+        if mst:
+            set_tax_code(path, mst)
+            done.append("MST")
+        chats = [int(c) for c in data.get("allowed_chat_ids") or []]
+        if chats:
+            set_allowed_chats(path, chats)
+            done.append(f"{len(chats)} tài khoản Telegram")
+        for name, value in (data.get("secrets") or {}).items():
+            if name in SECRET_NAMES and value:
+                set_secret(name, str(value))
+                done.append(SECRET_NAMES[name])
+        print("Đã nạp: " + (", ".join(done) if done else "(không có gì)"))
+        return 0
+    finally:
+        if args.delete:
+            try:
+                src.unlink()
+            except OSError:
+                pass
+
+
+def build_installer(config: dict) -> str:
+    """Tạo nội dung file .cmd cài đặt 1 lần bấm (chứa cấu hình RIÊNG — không đưa lên git)."""
+    ps1 = (Path(__file__).resolve().parent.parent / "cai-dat.ps1").read_text(encoding="utf-8-sig")
+    payload = json.dumps(config, ensure_ascii=False)
+    if "'@" in payload:
+        raise ValueError("Cấu hình chứa chuỗi '@ không dùng được.")
+    header = (
+        "<# : Bo cai Tro ly hoa don\r\n"
+        "@echo off\r\n"
+        "chcp 65001 >nul\r\n"
+        "title Cai dat Tro ly hoa don\r\n"
+        "powershell -NoProfile -ExecutionPolicy Bypass -Command \"$s = Get-Content -LiteralPath '%~f0' -Raw -Encoding UTF8; & ([ScriptBlock]::Create($s))\"\r\n"
+        "echo.\r\n"
+        "pause\r\n"
+        "exit /b\r\n"
+        "#>\r\n"
+    )
+    body = f"$TlhdConfigJson = @'\n{payload}\n'@\n" + ps1
+    return header + body.replace("\r\n", "\n").replace("\n", "\r\n")
+
+
+def cmd_make_installer(args) -> int:
+    from .models import normalize_mst
+
+    token = args.token or get_secret("telegram_token") or input("Token bot Telegram: ").strip()
+    mst = normalize_mst(args.mst or input("MST hộ kinh doanh: ").strip())
+    if not token or not mst:
+        print("Cần token bot và MST hợp lệ.")
+        return 2
+    secrets = {"telegram_token": token}
+    if args.ask_password:
+        pw = getpass.getpass("Mật khẩu cổng thuế (Enter để bỏ qua, gửi sau bằng /matkhau): ").strip()
+        if pw:
+            secrets["gdt_password"] = pw
+    chats = [int(x) for x in re.findall(r"-?\d+", args.chat_ids or "")]
+    config = {"tax_code": mst, "allowed_chat_ids": chats, "secrets": secrets}
+    out = Path(args.out)
+    out.write_bytes(build_installer(config).encode("utf-8"))  # UTF-8 KHÔNG BOM (cmd đọc dòng đầu)
+    print(f"Đã tạo: {out}  (file này chứa token/mật khẩu — KHÔNG đưa lên git, xóa sau khi cài)")
+    return 0
+
+
+def acquire_single_instance(data_dir: Path):
+    """Chỉ cho chạy 1 bản (tránh 2 bot cùng nhận tin). Trả None nếu đã có bản đang chạy."""
+    import os
+
+    if os.name == "nt":
+        import ctypes
+
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateMutexW.restype = ctypes.c_void_p
+        k32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
+        handle = k32.CreateMutexW(None, False, "Local\\TroLyHoaDon")
+        if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
+            return None
+        return handle
+    import fcntl
+
+    data_dir.mkdir(parents=True, exist_ok=True)
+    f = open(data_dir / "dang-chay.lock", "w")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return None
+    return f
+
+
 def cmd_run(args) -> int:
     from .app import run_app, setup_logging
 
     cfg = load_config()
+    lock = acquire_single_instance(cfg.data_dir)
+    if lock is None:
+        print("Trợ lý hóa đơn đang chạy ở một cửa sổ khác rồi.")
+        return 3
     setup_logging(cfg, verbose=args.verbose)
     try:
         asyncio.run(run_app(cfg))
@@ -331,6 +419,17 @@ def main(argv=None) -> int:
     sy.set_defaults(fn=cmd_sync)
     sub.add_parser("captcha").set_defaults(fn=cmd_captcha)
     sub.add_parser("pair").set_defaults(fn=cmd_pair)
+    ap = sub.add_parser("apply-setup")
+    ap.add_argument("file")
+    ap.add_argument("--delete", action="store_true")
+    ap.set_defaults(fn=cmd_apply_setup)
+    mi = sub.add_parser("make-installer")
+    mi.add_argument("--out", default="CaiDat-TroLyHoaDon.cmd")
+    mi.add_argument("--token")
+    mi.add_argument("--mst")
+    mi.add_argument("--chat-ids", default="")
+    mi.add_argument("--ask-password", action="store_true")
+    mi.set_defaults(fn=cmd_make_installer)
     br = sub.add_parser("beec-record")
     br.add_argument("url", nargs="?")
     br.set_defaults(fn=cmd_beec_record)

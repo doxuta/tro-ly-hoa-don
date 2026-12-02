@@ -6,6 +6,8 @@ import asyncio
 import io
 import logging
 import re
+import socket
+import time
 import zipfile
 from datetime import date
 from typing import Awaitable, Callable, Iterable, Optional
@@ -13,7 +15,9 @@ from typing import Awaitable, Callable, Iterable, Optional
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
-from .config import Config
+from . import __version__
+from .config import Config, config_path, set_secret, set_tax_code
+from .models import normalize_mst
 from .jobs import JobRunner
 from .pipeline import Pipeline, ProcessResult
 from .store import Store
@@ -32,8 +36,27 @@ HUONG_DAN = (
     "Lệnh khác:\n"
     "/thang – lấy tất cả hóa đơn mua vào của tháng này (gõ /thang 11/2026 cho tháng khác)\n"
     "/ganday – xem các hóa đơn vừa xử lý\n"
+    "/kiemtra – xem máy tính nhà thuốc đã cài đủ chưa\n"
     "/dangnhaplai – đăng nhập lại cổng thuế (sau khi đổi mật khẩu)"
 )
+
+HUONG_DAN_QUAN_TRI = (
+    "🔧 Cài đặt từ xa (gõ trên điện thoại, không cần đụng vào máy tính):\n"
+    "/matkhau <mật khẩu> – lưu mật khẩu cổng thuế (bot xóa tin nhắn ngay)\n"
+    "/mst <số> – đổi MST hộ kinh doanh\n"
+    "/khoaapi <khóa> – khóa API Claude để đọc ẢNH CHỤP hóa đơn (tùy chọn)\n"
+    "/kiemtra – xem còn thiếu gì"
+)
+
+
+def setup_missing(cfg: Config, pipeline: Pipeline) -> list[str]:
+    """Những thứ còn thiếu để lấy được hóa đơn (dùng cho /kiemtra và tin báo cài xong)."""
+    missing = []
+    if not cfg.tax_code:
+        missing.append("MST hộ kinh doanh → gửi /mst <số>")
+    if not pipeline.gdt.has_password():
+        missing.append("mật khẩu cổng thuế → gửi /matkhau <mật khẩu>")
+    return missing
 
 
 class TelegramAsker:
@@ -86,13 +109,20 @@ class TelegramFront:
         self.jobs = jobs
         self.pending: dict[int, asyncio.Future] = {}
         self._bad_pair: dict[int, int] = {}  # số lần nhập sai mã ghép đôi theo chat
+        self._join_names: dict[int, str] = {}  # người lạ đang chờ duyệt
+        self._join_asked: dict[int, float] = {}
         self.app = Application.builder().token(token).concurrent_updates(True).build()
         self.app.add_handler(CommandHandler("start", self.cmd_start))
         self.app.add_handler(CommandHandler(["huongdan", "help"], self.cmd_help))
         self.app.add_handler(CommandHandler("thang", self.cmd_month))
         self.app.add_handler(CommandHandler("ganday", self.cmd_recent))
         self.app.add_handler(CommandHandler("dangnhaplai", self.cmd_relogin))
+        self.app.add_handler(CommandHandler("matkhau", self.cmd_password))
+        self.app.add_handler(CommandHandler("mst", self.cmd_mst))
+        self.app.add_handler(CommandHandler("khoaapi", self.cmd_api_key))
+        self.app.add_handler(CommandHandler("kiemtra", self.cmd_check))
         self.app.add_handler(CallbackQueryHandler(self.on_callback, pattern=r"^cap:"))
+        self.app.add_handler(CallbackQueryHandler(self.on_join_decision, pattern=r"^join:"))
         self.app.add_handler(MessageHandler(filters.Document.ALL | filters.PHOTO, self.on_file))
         self.app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self.on_text))
         self.app.add_error_handler(self.on_error)
@@ -169,7 +199,53 @@ class TelegramFront:
         if code:
             self._bad_pair[cid] = self._bad_pair.get(cid, 0) + 1
             log.warning("Chat %s nhập sai mã ghép đôi (%d lần)", cid, self._bad_pair[cid])
+        admins = self.allowed_ids()
+        if admins:
+            await self._ask_admins_to_approve(update, admins)
+            return
         await self._deny(update)
+
+    async def _ask_admins_to_approve(self, update: Update, admins: set[int]) -> None:
+        cid = update.effective_chat.id
+        user = update.effective_user
+        name = ((user.full_name if user else "") or str(cid))[:60]
+        now = time.time()
+        if now - self._join_asked.get(cid, 0) < 600:
+            await update.effective_message.reply_text("Đã gửi yêu cầu rồi, chờ chủ nhà thuốc duyệt nhé.")
+            return
+        self._join_asked[cid] = now
+        self._join_names[cid] = name
+        keyboard = InlineKeyboardMarkup(
+            [[InlineKeyboardButton("✅ Cho phép", callback_data=f"join:y:{cid}"),
+              InlineKeyboardButton("❌ Không", callback_data=f"join:n:{cid}")]]
+        )
+        for admin in admins:
+            try:
+                await self.app.bot.send_message(
+                    admin, f"👤 {name} (mã {cid}) muốn dùng bot hóa đơn. Cho phép không?", reply_markup=keyboard
+                )
+            except Exception:
+                log.warning("Không gửi được yêu cầu duyệt cho %s", admin, exc_info=True)
+        await update.effective_message.reply_text("Đã gửi yêu cầu tới chủ nhà thuốc. Khi được duyệt bot sẽ báo nhé.")
+
+    async def on_join_decision(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+        query = update.callback_query
+        await query.answer()
+        if not self.is_allowed(update.effective_chat.id):
+            return
+        try:
+            _, decision, target_text = query.data.split(":", 2)
+            target = int(target_text)
+        except ValueError:
+            return
+        name = self._join_names.pop(target, None) or str(target)
+        if decision == "y":
+            self.store.add_chat(target, name)
+            await query.edit_message_text(f"✅ Đã cho phép {name} dùng bot.")
+            await self.app.bot.send_message(target, "✅ Đã được cho phép dùng bot.\n\n" + HUONG_DAN)
+        else:
+            await query.edit_message_text(f"Đã từ chối {name}.")
+            await self.app.bot.send_message(target, "Yêu cầu dùng bot chưa được chấp nhận.")
 
     async def cmd_help(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         if not self.is_allowed(update.effective_chat.id):
@@ -197,6 +273,81 @@ class TelegramFront:
         self.pipeline.gdt.clear_login_block()
         self.pipeline.gdt.forget_token()
         await update.effective_message.reply_text("Đã xóa phiên cũ. Lần gửi hóa đơn tới bot sẽ hỏi captcha để đăng nhập lại.")
+
+    @staticmethod
+    def _command_argument(update: Update) -> str:
+        """Phần sau lệnh, giữ nguyên khoảng trắng bên trong (mật khẩu có thể có dấu cách)."""
+        parts = (update.effective_message.text or "").split(maxsplit=1)
+        return parts[1].strip() if len(parts) > 1 else ""
+
+    async def _delete_quietly(self, update: Update) -> bool:
+        try:
+            await update.effective_message.delete()
+            return True
+        except Exception:
+            return False
+
+    async def cmd_password(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+        cid = update.effective_chat.id
+        if not self.is_allowed(cid):
+            return await self._deny(update)
+        password = self._command_argument(update)
+        deleted = await self._delete_quietly(update)
+        if not password:
+            await self.app.bot.send_message(cid, "Gõ: /matkhau <mật khẩu cổng thuế>\nBot lưu vào máy tính nhà thuốc rồi xóa tin nhắn.")
+            return
+        set_secret("gdt_password", password)
+        self.pipeline.gdt.clear_login_block()
+        self.pipeline.gdt.forget_token()
+        note = "Tin nhắn chứa mật khẩu đã được xóa." if deleted else "⚠️ Không xóa được tin nhắn chứa mật khẩu, hãy tự xóa."
+        await self.app.bot.send_message(cid, f"🔐 Đã lưu mật khẩu cổng thuế vào máy tính nhà thuốc. {note}")
+
+    async def cmd_api_key(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+        cid = update.effective_chat.id
+        if not self.is_allowed(cid):
+            return await self._deny(update)
+        key = self._command_argument(update)
+        deleted = await self._delete_quietly(update)
+        if not key:
+            await self.app.bot.send_message(cid, "Gõ: /khoaapi <khóa API Claude> (để đọc ảnh chụp hóa đơn)")
+            return
+        set_secret("anthropic_api_key", key)
+        self.pipeline.vision.api_key = key
+        note = "" if deleted else " ⚠️ Không xóa được tin nhắn chứa khóa, hãy tự xóa."
+        await self.app.bot.send_message(cid, "📷 Đã lưu khóa API, giờ bot đọc được ảnh chụp hóa đơn." + note)
+
+    async def cmd_mst(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+        cid = update.effective_chat.id
+        if not self.is_allowed(cid):
+            return await self._deny(update)
+        mst = normalize_mst(self._command_argument(update))
+        if not mst:
+            await update.effective_message.reply_text(f"MST hiện tại: {self.cfg.tax_code or 'chưa có'}\nĐổi: /mst <MST 10 hoặc 12 số>")
+            return
+        set_tax_code(config_path(self.cfg.app_dir), mst)
+        self.cfg.tax_code = mst
+        self.pipeline.gdt.username = mst
+        self.pipeline.gdt.forget_token()
+        await update.effective_message.reply_text(f"✅ Đã đặt MST hộ kinh doanh: {mst}")
+
+    async def cmd_check(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+        cid = update.effective_chat.id
+        if not self.is_allowed(cid):
+            return await self._deny(update)
+        gdt = self.pipeline.gdt
+        lines = [f"🖥️ Máy {socket.gethostname()} · phiên bản {__version__}"]
+        lines.append(f"MST: {self.cfg.tax_code or '❌ chưa có → /mst <số>'}")
+        lines.append("Mật khẩu cổng thuế: " + ("✅ đã lưu" if gdt.has_password() else "❌ chưa có → /matkhau <mật khẩu>"))
+        try:
+            await gdt.get_captcha()
+            lines.append("Kết nối cổng thuế: ✅")
+        except Exception as exc:
+            lines.append(f"Kết nối cổng thuế: ❌ {exc}")
+        lines.append("Phiên cổng thuế: " + ("✅ đang đăng nhập" if gdt.has_valid_token() else "➖ chưa (sẽ hỏi captcha khi cần)"))
+        lines.append("Đọc ảnh chụp: " + ("✅ có khóa API" if self.pipeline.vision.available else "➖ chưa có (tùy chọn: /khoaapi)"))
+        lines.append("Tự nhập BEEC: " + ("✅ bật" if self.cfg.beec.enabled else "➖ tắt (mẹ nhập XML bằng tay)"))
+        lines.append(f"Điện thoại dùng bot: {len(self.allowed_ids())} · việc đang chờ: {self.jobs.pending}")
+        await update.effective_message.reply_text("\n".join(lines) + "\n\n" + HUONG_DAN_QUAN_TRI)
 
     async def cmd_month(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         cid = update.effective_chat.id

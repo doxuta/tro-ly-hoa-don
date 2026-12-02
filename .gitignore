@@ -7,3 +7,5 @@ __pycache__/
 # hóa đơn thật dùng để test trên máy: không đưa lên git
 tests/fixtures/*.pdf
 *.expect.json
+# file cai dat rieng (chua token/mat khau): KHONG dua len git
+CaiDat-*.cmd

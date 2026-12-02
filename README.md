@@ -23,7 +23,7 @@ Chương trình sẽ:
 - **Cổng thuế không có API công khai.** Chương trình gọi đúng những gì trang web cổng thuế gọi
   (theo các công cụ mã nguồn mở đã kiểm chứng tới 10/2026). Nếu thuế đổi web, có thể phải sửa file `trolyhoadon/gdt.py`.
 - **Nên chạy trên máy ở Việt Nam** (máy của mẹ): cổng thuế hay chặn truy cập từ nước ngoài.
-- **Sai mật khẩu cổng thuế** → chương trình dừng đăng nhập 6 tiếng để tránh tài khoản bị khóa. Sửa mật khẩu bằng `thiet-lap.bat`, rồi gõ `/dangnhaplai` trên Telegram.
+- **Sai mật khẩu cổng thuế** → chương trình dừng đăng nhập 6 tiếng để tránh tài khoản bị khóa. Gửi lại mật khẩu đúng bằng `/matkhau` trên Telegram (tự mở khóa).
 - **Hóa đơn không mã / máy tính tiền**: cổng thuế thường không có XML gốc → bot báo và gợi ý mã tra cứu để tải tay, hoặc xin nhà cung cấp gửi XML.
   Nếu PDF của nhà cung cấp có **đính kèm sẵn file XML** bên trong, chương trình tự lấy ra dùng.
 - **BEEC**: phần mềm nhà thuốc của BeeCSoft (beecsoft.com, hotline 0902.000.576). Không có tài liệu API công khai,
@@ -31,62 +31,61 @@ Chương trình sẽ:
 
 ---
 
-## Cài nhanh bằng git (máy Windows của mẹ)
+## Cài lên máy của mẹ – 1 lần bấm
 
-Mở **Command Prompt** (bấm Start, gõ `cmd`, Enter) rồi gõ từng dòng:
+**Cách 1 (khuyên dùng): file cài đặt riêng `CaiDat-TroLyHoaDon.cmd`.** File này đã chứa sẵn token bot, MST và tài khoản Telegram
+được phép dùng bot. Nó chứa token nên **không đưa lên git, không gửi cho người ngoài** (đã chặn trong `.gitignore`).
 
-```bat
-winget install --id Git.Git -e --source winget
+1. Chép file vào máy mẹ (AnyDesk, Zalo, USB… nếu Zalo chặn file .cmd thì nén zip).
+2. Bấm đúp. Windows hỏi "Windows protected your PC" thì bấm **More info → Run anyway** (hoặc **Run**).
+3. Chờ khoảng 5 phút. File tự làm hết: cài Python (nếu chưa có), tải mã nguồn mới nhất từ GitHub (không cần Git),
+   cài thư viện, nạp cấu hình, cho tự chạy khi mở máy, kiểm tra kết nối cổng thuế, rồi bật chương trình.
+4. Bot nhắn về điện thoại: *"Trợ lý hóa đơn đã cài xong…"* kèm danh sách còn thiếu (thường là mật khẩu cổng thuế).
+5. Trên điện thoại gửi cho bot: `/matkhau <mật khẩu cổng thuế>` → xong. Không cần đụng vào máy mẹ nữa.
+
+Tạo lại file cài đặt (VD đổi bot): `python3 -m trolyhoadon make-installer --mst <MST> --chat-ids <mã chat>` (thêm `--ask-password` để gói luôn mật khẩu).
+
+**Cách 2: không có file riêng.** Trên máy mẹ mở **PowerShell** và dán:
+
+```powershell
+irm https://raw.githubusercontent.com/doxuta/tro-ly-hoa-don/main/cai-dat.ps1 | iex
 ```
 
-Đóng cửa sổ cmd, mở lại, rồi:
+Nó hỏi token bot → dán vào. Sau đó trên Telegram gõ `/start <mã ghép đôi>` (mã hiện trong cửa sổ chương trình), rồi `/mst`, `/matkhau`.
 
-```bat
-cd %USERPROFILE%
-git clone https://github.com/doxuta/tro-ly-hoa-don.git TroLyHoaDon
-cd TroLyHoaDon
-cai-dat.bat
-thiet-lap.bat
-kiem-tra.bat
-tu-dong-chay.bat
-chay.bat
-```
+- Chương trình nằm ở `C:\Users\<tên>\TroLyHoaDon`, tự chạy (thu nhỏ) mỗi khi mở máy. Chỉ chạy 1 bản cùng lúc.
+- **Cập nhật bản mới:** bấm đúp `cap-nhat.bat` trong thư mục đó (tự tắt bản cũ, tải bản mới, cài thư viện, bật lại).
+- `config.toml` và `du-lieu\` (lịch sử, phiên đăng nhập) không bị cập nhật ghi đè.
+- Máy phải **đang bật** thì bot mới trả lời. Tin gửi lúc máy tắt (trong vòng 24 giờ) sẽ được xử lý khi mở máy.
 
-- Repo công khai: `git clone` không cần đăng nhập GitHub.
-- **Cập nhật bản mới** sau này: nhấp đúp `cap-nhat.bat` (tự `git pull` + cài thêm thư viện), rồi tắt/mở lại `chay.bat`.
-- `config.toml` và thư mục `du-lieu\` chỉ nằm trên máy, không bị git ghi đè.
+## Quản lý từ xa bằng điện thoại
 
-## Chuẩn bị (5 phút)
+Gõ cho bot (chỉ các điện thoại đã được phép):
 
-1. **Tài khoản cổng thuế của mẹ**: tên đăng nhập = MST hộ kinh doanh, mật khẩu đăng nhập hoadondientu.gdt.gov.vn.
-   Thử đăng nhập tay trên web một lần cho chắc.
-2. **Tạo bot Telegram**: mở Telegram → tìm `@BotFather` → `/newbot` → đặt tên (VD "Hóa đơn nhà thuốc") và username (VD `hoadon_nhathuoc_xyz_bot`) → chép **token**.
-3. *(Tùy chọn, để đọc ẢNH CHỤP)* khóa API Claude ở console.anthropic.com. Không có thì vẫn dùng được với file PDF và XML.
-4. Mẹ cài Telegram trên điện thoại.
+| Lệnh | Việc |
+|---|---|
+| `/kiemtra` | Máy nhà thuốc đã đủ chưa: MST, mật khẩu, kết nối cổng thuế, khóa API, BEEC… |
+| `/matkhau <mật khẩu>` | Lưu mật khẩu cổng thuế vào máy mẹ (Windows Credential Manager). Bot **xóa tin nhắn chứa mật khẩu** ngay. |
+| `/mst <số>` | Đổi MST hộ kinh doanh. |
+| `/khoaapi <khóa>` | Khóa API Claude để đọc **ảnh chụp** hóa đơn (tùy chọn). Bot xóa tin nhắn chứa khóa. |
+| `/dangnhaplai` | Xóa phiên cổng thuế cũ (sau khi đổi mật khẩu). |
+| `/thang [MM/YYYY]` | Lấy tất cả hóa đơn mua vào của tháng. |
 
-## Thử trên Mac (máy ảo Windows trong Parallels)
+**Thêm điện thoại mới** (VD của mẹ): mở bot, bấm **Start** → điện thoại đã được phép nhận câu hỏi *"… muốn dùng bot. Cho phép?"* → bấm **Cho phép**.
 
-1. Trong máy ảo, làm như mục **Cài nhanh bằng git** ở trên (hoặc chép cả thư mục vào máy ảo).
-2. Chạy lần lượt (nhấp đúp):
-   - `cai-dat.bat` — cài Python 3.12 (nếu chưa có) và các thư viện. Nếu nó cài Python, đóng cửa sổ rồi chạy lại.
-   - `thiet-lap.bat` — nhập MST, mật khẩu cổng thuế, token bot, (khóa API). Mật khẩu lưu trong **Windows Credential Manager**, không nằm trong file.
-   - `kiem-tra.bat` — phải thấy `[OK] Kết nối cổng thuế` và `[OK] Bot Telegram`.
-   - `chay.bat` — cửa sổ hiện **MÃ GHÉP ĐÔI**. Trên điện thoại mở bot, gõ `/start <mã>`.
-3. Gửi một file PDF hóa đơn thật (VD hóa đơn nhà cung cấp mới gửi) vào bot → gõ captcha → nhận file XML.
-4. Mở BEEC, nhập thử file XML đó. **Đây là bước quan trọng nhất cần kiểm tra**: BEEC có nhận file XML lấy từ cổng thuế không.
+## Cài thủ công / thử trên máy ảo
 
-Cũng có thể thử không cần Telegram: kéo PDF vào `Desktop\Hóa đơn\1. Thả hóa đơn vào đây` → hiện cửa sổ hỏi captcha → XML xuất hiện trong `2. File XML`.
+Cần: tài khoản cổng thuế của mẹ (tên đăng nhập = MST), bot Telegram (`@BotFather` → `/newbot` → token),
+*(tùy chọn)* khóa API Claude để đọc ảnh chụp.
 
-## Cài lên máy của mẹ
+1. Lấy mã nguồn (`git clone https://github.com/doxuta/tro-ly-hoa-don.git` hoặc tải zip).
+2. Bấm đúp lần lượt: `cai-dat.bat` (cài Python + thư viện) → `thiet-lap.bat` (MST, mật khẩu, token…, lưu trong Windows Credential Manager)
+   → `kiem-tra.bat` → `tu-dong-chay.bat` (tự chạy khi mở máy) → `chay.bat` (hiện mã ghép đôi; trên điện thoại gõ `/start <mã>`).
+3. Gửi một file PDF hóa đơn thật vào bot → gõ captcha → nhận file XML → **mở BEEC nhập thử file XML đó**
+   (bước quan trọng nhất: BEEC có nhận XML lấy từ cổng thuế không).
 
-Giống như trên, thêm:
-- `tu-dong-chay.bat` — chương trình tự chạy (thu nhỏ) mỗi khi mở máy. `tat-tu-dong-chay.bat` để bỏ.
-- Ghép đôi điện thoại của mẹ (và của bạn): chạy `ghep-doi-dien-thoai.bat` để lấy mã mới, rồi `/start <mã>` trên từng điện thoại.
-- Có thể cài từ xa bằng UltraViewer/TeamViewer.
-
-Máy phải **đang bật và chạy chương trình** thì bot mới trả lời. Tin gửi lúc máy tắt (trong vòng 24 giờ) sẽ được xử lý tiếp khi mở máy.
-
-Muốn lấy hết hóa đơn của một tháng ngay trên máy tính: chạy `lay-ca-thang.bat`.
+Không cần Telegram cũng được: kéo PDF vào `Desktop\Hóa đơn\1. Thả hóa đơn vào đây` → cửa sổ hỏi captcha → XML ra ở `2. File XML`.
+Lấy hết hóa đơn một tháng trên máy tính: `lay-ca-thang.bat`. Ghép thêm điện thoại bằng mã: `ghep-doi-dien-thoai.bat`.
 
 ---
 
@@ -129,7 +128,7 @@ Có API thì nên thay phần "bấm hộ" bằng gọi API cho chắc.
 | Thông báo | Cách xử lý |
 |---|---|
 | `Cổng thuế chặn yêu cầu (tường lửa)` | Cổng thuế đổi cách hoạt động → cần sửa `gdt.py` (xem các header trong `_headers`). |
-| `Cổng thuế từ chối đăng nhập` | Sai mật khẩu → `thiet-lap.bat` → `/dangnhaplai`. |
+| `Cổng thuế từ chối đăng nhập` | Sai mật khẩu → gửi `/matkhau <mật khẩu đúng>` cho bot. |
 | `Không kết nối được cổng thuế` | Kiểm tra mạng; thử `python -m trolyhoadon captcha`. Lỗi chứng chỉ SSL: thử `verify_tls = false` trong `[gdt]` (chỉ khi cần). |
 | `Cổng thuế không có XML gốc` | Hóa đơn không mã / máy tính tiền → xin XML từ nhà cung cấp, hoặc tải tay bằng mã tra cứu bot gợi ý. |
 | `MST người mua ... KHÔNG phải MST của nhà thuốc` | Hóa đơn xuất sai người mua → báo nhà cung cấp điều chỉnh; file nằm trong `2. File XML\Cần xem lại`. |
@@ -140,7 +139,8 @@ Nhật ký chi tiết: `du-lieu\nhat-ky\trolyhoadon.log`. Tóm tắt từng file
 ## Bảo mật
 
 - Mật khẩu cổng thuế, token bot, khóa API, tài khoản BEEC: lưu trong Windows Credential Manager (tên `TroLyHoaDon`).
-- Chỉ điện thoại đã ghép đôi mới dùng được bot. Người lạ nhắn vào bot sẽ bị từ chối.
+- Chỉ điện thoại đã được phép mới dùng được bot. Người lạ bấm Start chỉ tạo yêu cầu, phải được bấm **Cho phép** từ điện thoại đã có quyền.
+- File `CaiDat-TroLyHoaDon.cmd` chứa token bot (và mật khẩu nếu đã gói vào): giữ riêng, xóa sau khi cài.
 - `du-lieu\` chứa phiên đăng nhập cổng thuế và lịch sử hóa đơn; `config.toml` chứa MST. **Đừng đưa hai thứ này lên GitHub công khai** (đã có `.gitignore`).
 
 ## Cho lập trình viên
@@ -156,8 +156,9 @@ trolyhoadon/
   desktop_ui.py     cửa sổ captcha/thông báo (Tkinter)
   watcher.py        theo dõi thư mục trên Desktop
   beec.py           Playwright "bấm hộ" BEEC theo các bước trong config.toml
-  app.py, __main__.py   chạy chương trình, dòng lệnh
-tests/              43 bài test (cổng thuế giả, BEEC giả, PDF thật)
+  app.py, __main__.py   chạy chương trình, dòng lệnh (make-installer, apply-setup, ...)
+cai-dat.ps1         bộ cài/cập nhật tự động cho Windows (ASCII, chạy được bằng irm | iex)
+tests/              51 bài test (cổng thuế giả, BEEC giả, bot, bộ cài, PDF thật)
 ```
 
 Chạy test: `pip install -r requirements.txt -r requirements-dev.txt` rồi `python -m pytest`.

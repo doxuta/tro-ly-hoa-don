@@ -140,6 +140,46 @@ def config_path(base: Optional[Path] = None) -> Path:
     return (base or app_dir()) / "config.toml"
 
 
+def ensure_config_file(base: Optional[Path] = None) -> Path:
+    """Tạo config.toml từ config.example.toml nếu chưa có."""
+    path = config_path(base)
+    if not path.exists():
+        template = Path(__file__).resolve().parent.parent / "config.example.toml"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(template.read_text(encoding="utf-8"), encoding="utf-8")
+    return path
+
+
+def set_config_value(path: Path, section: str, key: str, toml_value: str) -> None:
+    """Đặt 'key = value' trong mục [section] của config.toml, giữ nguyên các dòng khác và chú thích."""
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    header = f"[{section}]"
+    new_line = f"{key} = {toml_value}"
+    start = next((i for i, ln in enumerate(lines) if ln.strip() == header), None)
+    if start is None:
+        lines += ["", header, new_line]
+    else:
+        end = next((i for i in range(start + 1, len(lines)) if lines[i].lstrip().startswith("[")), len(lines))
+        for i in range(start + 1, end):
+            stripped = lines[i].lstrip()
+            if stripped.startswith(key) and stripped[len(key):].lstrip().startswith("="):
+                lines[i] = new_line
+                break
+        else:
+            lines.insert(start + 1, new_line)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def set_tax_code(path: Path, mst: str) -> None:
+    import json
+
+    set_config_value(path, "business", "tax_code", json.dumps(mst))
+
+
+def set_allowed_chats(path: Path, chat_ids: list) -> None:
+    set_config_value(path, "telegram", "allowed_chat_ids", "[" + ", ".join(str(int(c)) for c in chat_ids) + "]")
+
+
 def load_config(path: Optional[Path] = None) -> Config:
     path = path or config_path()
     raw: dict = {}
